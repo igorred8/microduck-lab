@@ -3559,3 +3559,11 @@ def test_a_restored_duck_keeps_the_shove_its_LABEL_claims(tmp_path, monkeypatch)
     assert applied["push_every"] == V.PUSH_EVERY_DEMO_S, (
         "a watched demo waits between shoves — the training cadence counts "
         "WALL time and hits the robot the instant a 3.4 s rise finishes")
+
+
+def test_momduck_preview_honours_its_sts3215_bam_actuator():
+    duck = V.Duck(
+        "test-momduck-bam", "test", V._zero_infer, 0,
+        robot="momduck", env_kwargs={"actuator_force": "bam"},
+    )
+    assert duck.env.actuator_model == "bam"

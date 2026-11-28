@@ -445,9 +445,13 @@ class MomduckForwardEnv(MomduckWalkEnv):
         self.foot_forward_ref = {}
         self.foot_stand_z = {}
         body_forward = np.array(self.BODY_FORWARD, dtype=float)
+        import mujoco
+        stand_data = mujoco.MjData(self.model)
+        mujoco.mj_resetDataKeyframe(self.model, stand_data, self.key_stand)
+        mujoco.mj_forward(self.model, stand_data)
         for side, gid in self.foot_geoms.items():
-            self.foot_stand_z[side] = float(self.data.geom_xpos[gid][2])
-            rot = self.data.geom_xmat[gid].reshape(3, 3)
+            self.foot_stand_z[side] = float(stand_data.geom_xpos[gid][2])
+            rot = stand_data.geom_xmat[gid].reshape(3, 3)
             self.foot_flat_ref[side] = rot.T @ np.array([0.0, 0.0, -1.0])
             # Discover the foot-local axis that points forward at STAND instead
             # of assuming a geom-frame convention. Sole flatness is invariant to

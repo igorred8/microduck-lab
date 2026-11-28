@@ -73,6 +73,9 @@ def episode_metrics(env: MomduckForwardEnv, seed: int, policy) -> dict:
     forward = forward3[:2]
 
     heights, fwd_speeds, lat_speeds, headings = [], [], [], []
+    uprights = []
+    upside_down_frames = 0
+    headstand_frames = 0
     contact_states, nonfoot_frames = [], 0
     clearances, single_support, rewards = [], 0, []
     prev_state = None
@@ -83,7 +86,12 @@ def episode_metrics(env: MomduckForwardEnv, seed: int, policy) -> dict:
                   if policy is None else policy(obs))
         obs, reward, terminated, truncated, _ = env.step(action)
         world_v = np.asarray(env._qvel_base, float)
-        heights.append(float(env._trunk_xpos[2]))
+        height = float(env._trunk_xpos[2])
+        heights.append(height)
+        uprightness = -float(env._projected_gravity()[2])
+        uprights.append(uprightness)
+        upside_down_frames += int(uprightness <= 0.0)
+        headstand_frames += int(uprightness <= 0.0 and height >= env.FORWARD_FALL_HEIGHT)
         fwd_speeds.append(float(world_v @ forward3))
         lat_speeds.append(float(world_v @ side3))
         headings.append(abs(_heading_error_rad(env)))
@@ -116,6 +124,8 @@ def episode_metrics(env: MomduckForwardEnv, seed: int, policy) -> dict:
         and float(np.sqrt(np.mean(np.square(lat_speeds)))) <= 0.03
         and float(np.sqrt(np.mean(np.square(headings)))) <= 0.25
         and min(heights) >= env.FORWARD_FALL_HEIGHT
+        and min(uprights) >= 0.65
+        and upside_down_frames == 0
         and nonfoot_frames == 0
         and support_changes >= 8
         and 0.05 <= single_support / max(1, len(contact_states)) <= 0.85
@@ -132,6 +142,10 @@ def episode_metrics(env: MomduckForwardEnv, seed: int, policy) -> dict:
         "heading_rmse_rad": float(np.sqrt(np.mean(np.square(headings)))),
         "min_trunk_z_m": float(min(heights)),
         "mean_trunk_z_m": float(np.mean(heights)),
+        "min_uprightness": float(min(uprights)),
+        "mean_uprightness": float(np.mean(uprights)),
+        "upside_down_frames": int(upside_down_frames),
+        "headstand_frames": int(headstand_frames),
         "nonfoot_floor_frames": int(nonfoot_frames),
         "support_changes": int(support_changes),
         "single_support_fraction": float(
@@ -152,7 +166,8 @@ def score(name: str, policy, episodes: int, seed: int, seconds: float) -> dict:
     mean_keys = (
         "reward", "mean_forward_speed_mps", "net_forward_distance_m",
         "lateral_rms_mps", "heading_rmse_rad", "min_trunk_z_m",
-        "mean_trunk_z_m", "single_support_fraction", "mean_swing_clearance_m",
+        "mean_trunk_z_m", "min_uprightness", "mean_uprightness",
+        "single_support_fraction", "mean_swing_clearance_m",
     )
     result = {
         "name": name,
@@ -160,6 +175,8 @@ def score(name: str, policy, episodes: int, seed: int, seconds: float) -> dict:
         "completed": sum(r["completed"] for r in rows),
         "goal": sum(r["goal"] for r in rows),
         "mean_steps": float(np.mean([r["steps"] for r in rows])),
+        "upside_down_frames": sum(r["upside_down_frames"] for r in rows),
+        "headstand_frames": sum(r["headstand_frames"] for r in rows),
         "mean_nonfoot_floor_frames": float(np.mean(
             [r["nonfoot_floor_frames"] for r in rows])),
         "mean_support_changes": float(np.mean(
@@ -174,6 +191,9 @@ def score(name: str, policy, episodes: int, seed: int, seconds: float) -> dict:
         f"lat_rms {result['lateral_rms_mps']:.3f} m/s, "
         f"head_rmse {np.degrees(result['heading_rmse_rad']):.1f} deg, "
         f"min_z {result['min_trunk_z_m']:.3f} m, "
+        f"up {result['min_uprightness']:.3f}/{result['mean_uprightness']:.3f}, "
+        f"upside_down {result['upside_down_frames']}, "
+        f"headstand {result['headstand_frames']}, "
         f"nonfoot {result['mean_nonfoot_floor_frames']:.1f} frames, "
         f"support_changes {result['mean_support_changes']:.1f}, "
         f"single {100 * result['single_support_fraction']:.1f}%, "

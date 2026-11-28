@@ -889,3 +889,58 @@ def test_path_drift_is_charged_under_forward_command():
     assert terms["path_drift_penalty"] == 0.0, "a stand command must not be taxed"
 
 
+
+
+def test_momduck_forward_foot_references_come_from_the_stand_keyframe():
+    import mujoco
+    env = E.MomduckForwardEnv(actuator_force="xml", obs_noise=False, domain_rand=False)
+    stand = mujoco.MjData(env.model)
+    mujoco.mj_resetDataKeyframe(env.model, stand, env.key_stand)
+    mujoco.mj_forward(env.model, stand)
+    for side, gid in env.foot_geoms.items():
+        assert env.foot_stand_z[side] > 0.0
+        assert env.foot_stand_z[side] == stand.geom_xpos[gid, 2]
+
+
+def test_forward_probe_rejects_a_tall_headstand_even_without_a_fall_cut():
+    import importlib.util
+    from pathlib import Path
+    probe_path = Path(__file__).parents[1] / "scripts" / "probe_momduck_forward.py"
+    spec = importlib.util.spec_from_file_location("probe_momduck_forward", probe_path)
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+
+    class HeadstandEnv:
+        action_space = SimpleNamespace(shape=(14,))
+        FORWARD_FALL_HEIGHT = 0.12
+        FORWARD_SPEED = 0.15
+        BODY_FORWARD = (1.0, 0.0, 0.0)
+        _spawn_forward = np.array([1.0, 0.0, 0.0])
+        _spawn_side = np.array([0.0, 1.0, 0.0])
+        _trunk_xmat = np.eye(3)
+        _qvel_base = np.array([0.15, 0.0, 0.0])
+        _trunk_xpos = np.array([0.0, 0.0, 0.16])
+        foot_geoms = {}
+        data = SimpleNamespace(ncon=0)
+        step_count = 0
+
+        def reset(self, *, seed=None):
+            return np.zeros(61, dtype=np.float32), {}
+
+        def step(self, action):
+            self.step_count = 1
+            self._trunk_xpos = np.array([3.0, 0.0, 0.16])
+            return np.zeros(61, dtype=np.float32), 0.0, False, True, {}
+
+        def _projected_gravity(self):
+            return np.array([0.0, 0.0, 1.0])
+
+        def _foot_contacts(self):
+            return {"left": True, "right": True}
+
+    result = probe.episode_metrics(HeadstandEnv(), 0, None)
+    assert result["completed"]
+    assert result["min_uprightness"] == -1.0
+    assert result["upside_down_frames"] == 1
+    assert result["headstand_frames"] == 1
+    assert not result["goal"]

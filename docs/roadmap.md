@@ -22565,3 +22565,20 @@ never fire on ANY non-duck body, because `handoff_due` read the duck-only
 `env.behavior.handoff_fn` and fell through to the backflip rotation gate —
 so the flag was accepted, the render completed, and the mp4 showed the
 unhanded behaviour.
+
+
+---
+
+## Track 15 — MOMduck headstand (deferred skill, not walking acceptance)
+
+- [ ] **Preserve and train the headstand Jonathan observed as its own behavior.**
+      Do not let it satisfy locomotion metrics: `probe_momduck_forward` now records
+      `min_uprightness`, `upside_down_frames` and `headstand_frames`, and rejects
+      a tall inverted pose even when height and XY travel look plausible. A future
+      `momduck_headstand` behavior should instead price a controlled entry, an
+      inverted HOLD with the head as the intended support, and a controlled exit.
+      Start from the best stable MOMduck walker, not from a fall. Acceptance to
+      measure before calling it a skill: 8/8 controlled entries, trunk uprightness
+      ≤ −0.9 for a continuous 6 s hold, feet clear of the floor, no uncommanded
+      floor contacts other than the head/support arms, and a safe exit to STAND.
+      Render the entry, hold and exit; a height metric alone is never acceptance.

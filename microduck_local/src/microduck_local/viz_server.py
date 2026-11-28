@@ -381,7 +381,7 @@ DEMO_SCRIPT = [
     # Straight into the sprint — the walk-up was cosmetic staging, not a
     # requirement; the policy handles a standing start at full command
     # (every eval does exactly that, 0/10 falls).
-    (27.0, [0.9, 0.0, 0.0]),   # sprint from step one
+    (27.0, [float(os.environ.get("MICRODUCK_DEMO_VX", "0.9")), 0.0, 0.0]),
     (3.0, [0.0, 0.0, 0.0]),    # brief stand so the reset reads as a reset
 ]
 
@@ -562,10 +562,10 @@ class Duck:
                 # inside the speed-torque envelope. A stage that disagrees
                 # with its own label is the fault this file keeps hitting
                 # ("the stage must show the physics the trainer is
-                # running"). "bam" is still forced away: it is the duck's
-                # XL330 model and no other body speaks it.
-                if actuator == "dc":
-                    kw["actuator_force"] = "dc"
+                # running"). Generic BAM still means the duck's XL330 model;
+                # MOMduck is the exception with its declared STS3215 model.
+                if actuator == "dc" or (actuator == "bam" and self.robot == "momduck"):
+                    kw["actuator_force"] = actuator
                 else:
                     kw["actuator_force"] = "xml"
                 # THE SILENT DISCARD, made loud. `behavior_id` and
