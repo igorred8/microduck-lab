@@ -294,6 +294,7 @@ class MicroduckWalkEnv(gym.Env):
         obs_noise: bool = True,
         domain_rand: bool = True,
         action_delay: bool = True,
+        phase_obs: bool = False,
         random_yaw: bool = True,
         # The head-pose command range the policy trains under. The contract's
         # keep-alive range (+-0.05 rad) is why a walker trained here has never
@@ -416,6 +417,7 @@ class MicroduckWalkEnv(gym.Env):
         self.obs_noise = obs_noise
         self.domain_rand = domain_rand
         self.action_delay = action_delay
+        self.phase_obs = phase_obs
         self.random_yaw = random_yaw
         self.head_cmd_ranges = (tuple(tuple(map(float, r)) for r in head_cmd_ranges)
                                 if head_cmd_ranges else C.HEAD_CMD_RANGES)
@@ -1108,6 +1110,11 @@ class MicroduckWalkEnv(gym.Env):
         obs[48:51] = self.twist_cmd
         obs[51:55] = self.head_cmd
         obs[55:61] = self.body_cmd
+        if self.phase_obs and self.robot.id == "momduck":
+            speed = float(np.hypot(self.twist_cmd[0], self.twist_cmd[1]))
+            phase = self.step_count * C.CTRL_DT * min(speed / 0.20, 4.0) * (2.0 * np.pi)
+            obs[55] = np.sin(phase)
+            obs[56] = np.cos(phase)
         return obs
 
     # ---------------------------------------------------------------- rewards

@@ -944,3 +944,16 @@ def test_forward_probe_rejects_a_tall_headstand_even_without_a_fall_cut():
     assert result["upside_down_frames"] == 1
     assert result["headstand_frames"] == 1
     assert not result["goal"]
+
+
+def test_momduck_cpu_phase_obs_matches_gpu_time_semantics():
+    env = E.MomduckForwardEnv(actuator_force="xml", phase_obs=True)
+    env.step_count = 25
+    env.twist_cmd[:] = (0.4, 0.0, 0.0)
+    obs = env._get_obs()
+    assert abs(float(obs[55])) < 1e-6
+    assert float(obs[56]) == 1.0
+    env.twist_cmd[:] = (0.2, 0.0, 0.0)
+    obs = env._get_obs()
+    assert abs(float(obs[55])) < 1e-6
+    assert float(obs[56]) == -1.0
