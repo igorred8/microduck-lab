@@ -7,6 +7,7 @@ from dataclasses import replace
 import numpy as np
 
 from ..walk_env import MicroduckWalkEnv
+from .. import motion
 from .momduck import BODY
 from .momduck_bam import BamSTS3215Actuator
 
@@ -951,4 +952,102 @@ class MomduckStandEnv(MomduckWalkEnv):
         return float(sum(terms.values())), terms
 
 
-__all__ = ["MomduckWalkEnv", "MomduckForwardEnv", "MomduckRunEnv", "MomduckStandEnv"]
+class MomduckStandupEnv(MomduckWalkEnv):
+    """Imitate the authored Momduck-standup clip, then hold the stand.
+
+    The policy reads the clip phase in the two spare body-command slots, so the
+    61-obs contract is unchanged. Reward is pose/rotation tracking plus a final
+    upright stance; a fall ends the episode so lying on the floor cannot farm
+    pose matches.
+    """
+
+    POSE_STD2 = 1.0
+    ROT_STD2 = 1.0
+    UPRIGHT_STD2 = 0.02
+    HEIGHT_STD2 = 0.004
+
+    W_POSE = 4.0
+    W_ROT = 2.0
+    W_FINAL = 5.0
+    W_ON_FEET = 3.0
+    W_ACTION_RATE = 0.1
+
+    def __init__(self, *args, clip_name: str = "Momduck-standup", **kwargs):
+        self.clip = motion.load_clip(clip_name)
+        kwargs.setdefault("max_episode_s", self.clip.duration + 2.0)
+        kwargs.setdefault("terminate_on_fall", True)
+        kwargs.setdefault("obs_noise", False)
+        kwargs.setdefault("domain_rand", False)
+        kwargs.setdefault("action_delay", False)
+        kwargs.setdefault("push_robot", False)
+        super().__init__(*args, **kwargs)
+
+    def reset(self, *, seed=None, options=None):
+        obs, info = super().reset(seed=seed, options=options)
+        # Seat the robot at the clip's first authored pose. The clip stores
+        # absolute joint angles in JOINT_NAMES order; the root keeps the
+        # walker's STAND spawn, which is close enough for the sit-to-stand
+        # rehearsal and avoids introducing a second root convention.
+        ref, _ = self.clip.at(0)
+        self.data.qpos[self.joint_qpos_adr] = ref
+        self.data.qvel[:] = 0.0
+        self._write_ctrl(ref)
+        import mujoco
+        mujoco.mj_forward(self.model, self.data)
+        if self.bam is not None:
+            self.bam.reset(ref)
+        return self._get_obs(), info
+
+    def _sample_commands(self) -> None:
+        self.twist_cmd[:] = 0.0
+        self.head_cmd[:] = 0.0
+        self.body_cmd[:] = 0.0
+        s, c = self.clip.phase(self.step_count)
+        self.body_cmd[4], self.body_cmd[5] = s, c
+
+    def _get_obs(self):
+        s, c = self.clip.phase(self.step_count)
+        self.body_cmd[4], self.body_cmd[5] = s, c
+        return super()._get_obs()
+
+    def _compute_reward(self) -> tuple[float, dict[str, float]]:
+        self._lifetime_steps += 1
+        ref, ref_pitch = self.clip.at(self.step_count)
+        q = self._joint_qpos()
+        d2 = float(((q - ref) ** 2).sum())
+        pose = self.W_POSE * float(np.exp(-d2 / self.POSE_STD2))
+
+        g = self._projected_gravity()
+        pitch_now = float(np.arctan2(g[0], -g[2]))
+        dp = pitch_now - ref_pitch
+        rot = self.W_ROT * float(np.exp(-(dp * dp) / self.ROT_STD2))
+
+        contacts = self._foot_contacts()
+        on_feet = 0.0
+        if contacts["left"] or contacts["right"]:
+            z = float(self._trunk_xpos[2])
+            tall = float(np.exp(-((z - self.stand_z) ** 2) / self.HEIGHT_STD2))
+            upright = float(np.exp(-float((g[:2] ** 2).sum()) / self.UPRIGHT_STD2))
+            on_feet = self.W_ON_FEET * upright * tall
+
+        final = 0.0
+        if self.step_count >= self.clip.steps and contacts["left"] and contacts["right"]:
+            z = float(self._trunk_xpos[2])
+            tall = float(np.exp(-((z - self.stand_z) ** 2) / self.HEIGHT_STD2))
+            upright = float(np.exp(-float((g[:2] ** 2).sum()) / self.UPRIGHT_STD2))
+            final = self.W_FINAL * upright * tall
+
+        action_rate = self.W_ACTION_RATE * -float(
+            ((self.last_action - self.prev_action) ** 2).sum())
+
+        terms = {
+            "pose_match": pose,
+            "rotation_match": rot,
+            "on_feet": on_feet,
+            "final_stand": final,
+            "action_rate_penalty": action_rate,
+        }
+        return float(sum(terms.values())), terms
+
+
+__all__ = ["MomduckWalkEnv", "MomduckForwardEnv", "MomduckRunEnv", "MomduckStandEnv", "MomduckStandupEnv"]

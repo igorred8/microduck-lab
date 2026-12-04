@@ -9,6 +9,9 @@ the observation map against MuJoCo.
 
 from __future__ import annotations
 
+import copy
+import os
+
 import numpy as np
 import torch
 from torch.nn import functional as F
@@ -55,12 +58,18 @@ class MomduckSymmetryPPO(SymmetryPPO):
         self.hip_yaw_action_limit_deg = float(hip_yaw_action_limit_deg)
         self._hip_yaw_run_start_steps = None
         self._hip_yaw_run_total_steps = None
+        self.anchor_coef = float(os.environ.get("MICRODUCK_MOMDUCK_ANCHOR_COEF", "0"))
+        self._teacher_policy = None
+        self._teacher_mean = None
         super().__init__(*args, **kwargs)
 
     def learn(self, total_timesteps, *args, **kwargs):
         """Start a fresh local schedule even when SB3 retains donor steps."""
         self._hip_yaw_run_start_steps = int(self.num_timesteps)
         self._hip_yaw_run_total_steps = int(total_timesteps)
+        if self.anchor_coef > 0.0:
+            self._teacher_policy = copy.deepcopy(self.policy)
+            self._teacher_policy.set_training_mode(False)
         return super().learn(total_timesteps, *args, **kwargs)
 
     def _mirror_observation(self, obs):
@@ -69,8 +78,17 @@ class MomduckSymmetryPPO(SymmetryPPO):
     def _mirror_action(self, action):
         return momduck_mirror_action(action)
 
+    def _evaluate_actions(self, obs, actions):
+        result = super()._evaluate_actions(obs, actions)
+        if self._teacher_policy is not None:
+            with torch.no_grad():
+                self._teacher_mean = self._teacher_policy.get_distribution(
+                    obs
+                ).distribution.mean
+        return result
+
     def _uses_action_mean(self) -> bool:
-        return self.hip_yaw_action_coef > 0.0
+        return self.hip_yaw_action_coef > 0.0 or self.anchor_coef > 0.0
 
     def _hip_yaw_action_scale(self) -> float:
         """Ramp within THIS run, not against the donor's absolute step count."""
@@ -91,14 +109,19 @@ class MomduckSymmetryPPO(SymmetryPPO):
         return F.relu(torch.abs(hip_yaw) - limit)
 
     def _policy_aux_losses(self, mean_orig: torch.Tensor) -> dict[str, torch.Tensor]:
+        losses = {}
         scale = self._hip_yaw_action_scale()
-        if self.hip_yaw_action_coef == 0.0 or scale == 0.0:
-            return {}
-        excess = self._hip_yaw_actor_excess(mean_orig)
-        raw = F.mse_loss(excess, torch.zeros_like(excess))
-        return {
-            "hip_yaw_target_limit": self.hip_yaw_action_coef * scale * raw
-        }
+        if self.hip_yaw_action_coef > 0.0 and scale > 0.0:
+            excess = self._hip_yaw_actor_excess(mean_orig)
+            raw = F.mse_loss(excess, torch.zeros_like(excess))
+            losses["hip_yaw_target_limit"] = (
+                self.hip_yaw_action_coef * scale * raw
+            )
+        if getattr(self, "_teacher_mean", None) is not None:
+            losses["teacher_anchor"] = self.anchor_coef * F.mse_loss(
+                mean_orig, self._teacher_mean
+            )
+        return losses
 
     def _policy_aux_metrics(self, mean_orig: torch.Tensor) -> dict[str, torch.Tensor]:
         """Measure the exported (bounded) mean and raw overshoot separately."""

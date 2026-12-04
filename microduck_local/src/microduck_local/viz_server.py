@@ -221,7 +221,7 @@ SEND_EVERY = 2          # broadcast at 25 Hz
 # second averages the stride out while still following a policy that
 # speeds up, stalls or falls over inside a second.
 SPEED_WINDOW = 25
-EPISODE_RESET_S = 30.0  # periodic reset so wandering ducks regroup
+EPISODE_RESET_S = float(os.environ.get("MICRODUCK_EPISODE_RESET_S", "30.0"))  # periodic reset so wandering ducks regroup
 OVERRIDE_HOLD_S = 6.0
 # Re-exported: it moved to `lab/robots.py` so a BODY can read it without
 # importing this server (`robots/microduck.MicroduckBody.shipped_policies`,
@@ -373,17 +373,13 @@ def split_step_budget(declared: list[int], total: int) -> list[int]:
 
 # Auto demo script: (seconds, [vx, vy, wz]) — loops.
 DEMO_SCRIPT = [
-    # Runway show. The old script demoed every command bucket (turn, sidestep,
-    # stop, reverse) — correct behavior that read as "something screwy going
-    # on when it restarts": ducks turning aside, stopping, then all sprinting
-    # in unison. Now it's mostly the thing being trained: a long straight
-    # sprint, with a short walk-up and cooldown. One 30 s episode = one pass.
-    # Straight into the sprint — the walk-up was cosmetic staging, not a
-    # requirement; the policy handles a standing start at full command
-    # (every eval does exactly that, 0/10 falls).
-    (27.0, [float(os.environ.get("MICRODUCK_DEMO_VX", "0.9")), 0.0, 0.0]),
-    (3.0, [0.0, 0.0, 0.0]),    # brief stand so the reset reads as a reset
+    (float(os.environ.get("MICRODUCK_DEMO_ON_S", "27.0")),
+     [float(os.environ.get("MICRODUCK_DEMO_VX", "0.9")), 0.0, 0.0]),
+    (float(os.environ.get("MICRODUCK_DEMO_OFF_S", "3.0")), [0.0, 0.0, 0.0]),
 ]
+if os.environ.get("MICRODUCK_DEMO_POSE_CYCLE") == "1":
+    pose_dwell = float(os.environ.get("MICRODUCK_DEMO_ON_S", "10.0"))
+    DEMO_SCRIPT = [(pose_dwell, [float(pose), 0.0, 0.0]) for pose in range(3)]
 
 
 def _zero_infer_for(robot: str = "microduck"):
@@ -921,11 +917,13 @@ class Duck:
             # displayed as a catastrophe. An env that knows the difference
             # says so in `info["success"]`; one that does not is unchanged,
             # and every termination still counts as a fall.
-            if info.get("success"):
+            success = bool(info.get("success"))
+            if success:
                 self.wins += 1
             else:
                 self.falls += 1
-            self.reset()
+            if success or not os.environ.get("MICRODUCK_NO_AUTO_RESET"):
+                self.reset()
         elif truncated:
             self.reset()
 

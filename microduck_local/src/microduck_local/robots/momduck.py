@@ -116,8 +116,11 @@ class MomduckBody(MicroduckBody):
         if task == "stand":
             from .momduck_env import MomduckStandEnv
             return MomduckStandEnv
+        if task == "standup":
+            from .momduck_env import MomduckStandupEnv
+            return MomduckStandupEnv
         raise SystemExit(
-            f"unknown task {task!r} for Momduck; available tasks: walk, forward, run, stand"
+            f"unknown task {task!r} for Momduck; available tasks: walk, forward, run, stand, standup"
         )
 
     def train_env_kwargs(self, args: Any) -> dict:
@@ -134,6 +137,13 @@ class MomduckBody(MicroduckBody):
             # the same clean initial conditions as training.
             kw.update(
                 max_episode_s=20.0,
+                obs_noise=False,
+                domain_rand=False,
+                action_delay=False,
+                push_robot=False,
+            )
+        if task == "standup":
+            kw.update(
                 obs_noise=False,
                 domain_rand=False,
                 action_delay=False,

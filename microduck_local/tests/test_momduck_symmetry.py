@@ -368,3 +368,19 @@ def test_momduck_mirrored_state_produces_mirrored_observation(seed):
     finally:
         src.close()
         dst.close()
+
+
+def test_teacher_anchor_prices_action_drift_without_changing_teacher():
+    ppo = M.MomduckSymmetryPPO.__new__(M.MomduckSymmetryPPO)
+    ppo.anchor_coef = 2.0
+    ppo.hip_yaw_action_coef = 0.0
+    ppo.hip_yaw_action_ramp = 0.0
+    ppo._teacher_mean = torch.zeros(1, 14)
+    mean = torch.full((1, 14), 0.1, requires_grad=True)
+
+    losses = ppo._policy_aux_losses(mean)
+
+    torch.testing.assert_close(losses["teacher_anchor"], torch.tensor(0.02))
+    assert not ppo._teacher_mean.requires_grad
+    losses["teacher_anchor"].backward()
+    assert mean.grad is not None

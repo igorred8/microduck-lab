@@ -84,6 +84,53 @@ MOMDUCK_STAND = Behavior(
 _register(MOMDUCK_STAND)
 
 
+MOMDUCK_STANDUP = Behavior(
+    id="momduck_standup",
+    suggest="stand up from the authored clip",
+    emoji="🎬",
+    title="Stand up from clip (Momduck)",
+    description=(
+        "Track the authored Momduck-standup keyframe clip: sit-to-stand in 2 s, "
+        "then hold the stance."
+    ),
+    how_it_learns=(
+        "The policy reads the clip phase in the two spare body-command slots and "
+        "is paid for matching the authored joint poses and body pitch at every "
+        "instant, plus a final upright stance on both feet. Falls terminate the "
+        "episode so lying on the floor cannot farm pose matches."
+    ),
+    keywords=(
+        "stand up", "standup", "get up", "sit to stand", "stand up from clip",
+        "copy the standup", "imitate standup",
+    ),
+    robot="momduck",
+    trainer=(
+        "-m", "microduck_local.train",
+        "--robot", "momduck",
+        "--task", "standup",
+        "--actuator", "xml",
+        "--lr", "0.0003",
+    ),
+    terms=(
+        RewardTerm("pose_match", "matches the authored clip pose", 4.0, _momduck_env_owned),
+        RewardTerm("rotation_match", "matches the authored body pitch", 2.0, _momduck_env_owned),
+        RewardTerm("on_feet", "stays upright at full height on the feet", 3.0, _momduck_env_owned),
+        RewardTerm("final_stand", "holds the stand after the clip ends", 5.0, _momduck_env_owned),
+        RewardTerm("action_rate_penalty", "charged for twitchy joint commands", 0.1,
+                   _momduck_env_owned, is_penalty=True),
+    ),
+    curriculum=(CurriculumStage(
+        "track the authored sit-to-stand clip", 1_000_000, {"MICRODUCK_ACTUATOR": "xml"},
+        detail="Clean starts, zero locomotion commands, XML actuators; BAM belongs to a later stage.",
+    ),),
+    default_steps=1_000_000,
+    episode_s=4.0,
+    success_metric="reproduces the 2 s sit-to-stand clip and holds the stand without falling",
+)
+
+_register(MOMDUCK_STANDUP)
+
+
 _LOCOMOTION_TERMS = (
     RewardTerm("track_lin_vel", "tracks the requested forward speed", 4.0,
                _momduck_env_owned),
@@ -289,7 +336,7 @@ MOMDUCK_WALK_BAM = replace(
     ),
     trainer=(
         "-m", "microduck_local.train",
-        "--robot", "momduck", "--task", "walk", "--actuator", "bam", "--lr", "5e-5",
+        "--robot", "momduck", "--task", "walk", "--actuator", "bam", "--lr", "1e-5",
         "--device", "cuda",
     ),
     curriculum=(CurriculumStage(
